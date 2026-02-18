@@ -3,11 +3,22 @@ import { AuthController } from './controllers/auth.controller';
 import { EventController } from './controllers/event.controller';
 import { TicketController } from './controllers/ticket.controller';
 import { authMiddleware, adminMiddleware } from './middlewares/auth.middleware';
+import { AuthService } from './services/auth.service';
+import { EmailService } from './services/email.service';
+import { EventService } from './services/event.service';
+import { TicketService } from './services/ticket.service';
 
 export const routes = Router();
-const authController = new AuthController();
-const eventController = new EventController();
-const ticketController = new TicketController();
+
+// Composition Root
+const emailService = new EmailService();
+const authService = new AuthService();
+const eventService = new EventService();
+const ticketService = new TicketService(emailService);
+
+const authController = new AuthController(authService, emailService);
+const eventController = new EventController(eventService);
+const ticketController = new TicketController(ticketService);
 
 routes.get('/health', (req, res) => {
     return res.json({ status: 'ok', timestamp: new Date() });

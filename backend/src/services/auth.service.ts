@@ -2,22 +2,8 @@ import { prisma } from '../lib/prisma';
 import { hashPassword, comparePassword } from '../utils/hash';
 import { signToken } from '../utils/jwt';
 import { AppError } from '../middlewares/error.middleware';
-import { z } from 'zod';
-
-const registerSchema = z.object({
-    name: z.string().min(3),
-    email: z.string().email(),
-    password: z.string().min(6),
-    role: z.enum(['USER', 'ADMIN']).optional(),
-});
-
-const loginSchema = z.object({
-    email: z.string().email(),
-    password: z.string(),
-});
-
-type RegisterInput = z.infer<typeof registerSchema>;
-type LoginInput = z.infer<typeof loginSchema>;
+import { UserRole } from '../constants/roles';
+import { LoginInput, loginSchema, RegisterInput, registerSchema } from '../schemas/auth.schemas';
 
 export class AuthService {
     async register(data: RegisterInput) {
@@ -35,7 +21,7 @@ export class AuthService {
                 email,
                 name,
                 password: hashedPassword,
-                role: 'USER', // Always force USER role for public registration
+                role: UserRole.USER, // Always force USER role for public registration
             },
         });
 
@@ -59,7 +45,7 @@ export class AuthService {
                 email,
                 name,
                 password: hashedPassword,
-                role: 'ADMIN',
+                role: UserRole.ADMIN,
             },
         });
 

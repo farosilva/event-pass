@@ -1,16 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { AppError } from '../middlewares/error.middleware';
-import { z } from 'zod';
-
-const createEventSchema = z.object({
-    title: z.string().min(3),
-    description: z.string().min(10),
-    date: z.string().transform((str) => new Date(str)),
-    location: z.string().min(3),
-    totalTickets: z.number().int().positive(),
-});
-
-type CreateEventInput = z.infer<typeof createEventSchema>;
+import { CreateEventInput, createEventSchema } from '../schemas/event.schemas';
 
 export class EventService {
     async create(data: CreateEventInput) {

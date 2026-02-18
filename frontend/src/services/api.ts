@@ -1,7 +1,12 @@
 import axios from 'axios';
+import { toast } from 'react-toastify';
+
+if (!import.meta.env.VITE_API_URL) {
+    throw new Error('VITE_API_URL environment variable is definition required');
+}
 
 export const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3001/api',
+    baseURL: import.meta.env.VITE_API_URL,
 });
 
 api.interceptors.request.use((config) => {

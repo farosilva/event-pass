@@ -2,6 +2,8 @@
 
 # Environment check
 echo "Starting backend service..."
+echo "Regenerating Prisma Client..."
+npx prisma generate
 echo "Database URL: $DATABASE_URL"
 
 # Wait for Postgres to be ready

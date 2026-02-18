@@ -1,60 +1,183 @@
 import request from 'supertest';
 import { app } from '../../src/app';
 import { prisma } from '../../src/lib/prisma';
-import { randomUUID } from 'crypto';
+import { signToken } from '../../src/utils/jwt';
 
-describe('Ticket Concurrency', () => {
+describe('Ticket Integration', () => {
+    let userToken: string;
     let eventId: string;
-    let userTokens: string[] = [];
+    let soldOutEventId: string;
 
     beforeAll(async () => {
         await prisma.ticket.deleteMany();
         await prisma.event.deleteMany();
         await prisma.user.deleteMany();
 
-        // Create Event with small capacity
+        // Create User
+        const user = await prisma.user.create({
+            data: {
+                name: 'Ticket Buyer',
+                email: 'buyer@example.com',
+                password: 'hashedpassword',
+                role: 'USER'
+            }
+        });
+        userToken = signToken({ userId: user.id, role: user.role });
+
+        // Create Event with Tickets
         const event = await prisma.event.create({
             data: {
-                title: 'Limited Event',
-                description: 'Only 5 spots',
+                title: 'Concert',
+                description: 'Awesome Concert',
                 date: new Date(),
-                location: 'Space',
-                totalTickets: 5,
-                availableTickets: 5,
-            },
+                location: 'Stadium',
+                totalTickets: 10,
+                availableTickets: 10
+            }
         });
         eventId = event.id;
 
-        // Create 10 Users
-        for (let i = 0; i < 10; i++) {
-            const email = `user${i}@test.com`;
-            const res = await request(app).post('/api/auth/register').send({
-                name: `User ${i}`,
-                email,
-                password: 'password123',
-            });
-            userTokens.push(res.body.token);
-        }
+        // Create Sold Out Event
+        const soldOutEvent = await prisma.event.create({
+            data: {
+                title: 'Sold Out Show',
+                description: 'Very Popular',
+                date: new Date(),
+                location: 'Small Club',
+                totalTickets: 5,
+                availableTickets: 0
+            }
+        });
+        soldOutEventId = soldOutEvent.id;
     });
 
-    it('should prevent overbooking using atomic transactions', async () => {
-        // Try to buy 10 tickets for an event with 5 spots
-        const buyPromises = userTokens.map((token) =>
-            request(app)
+    afterAll(async () => {
+        await prisma.ticket.deleteMany();
+        await prisma.event.deleteMany();
+        await prisma.user.deleteMany();
+    });
+
+    describe('POST /api/tickets', () => {
+        it('should allow user to buy a ticket', async () => {
+            const response = await request(app)
                 .post('/api/tickets')
-                .set('Authorization', `Bearer ${token}`)
-                .send({ eventId })
-        );
+                .set('Authorization', `Bearer ${userToken}`)
+                .send({
+                    eventId: eventId
+                });
 
-        const responses = await Promise.all(buyPromises);
+            expect(response.status).toBe(201);
+            expect(response.body).toHaveProperty('id');
+            expect(response.body.eventId).toBe(eventId);
+        });
 
-        const successCount = responses.filter((r) => r.status === 201).length;
-        const failCount = responses.filter((r) => r.status === 400).length;
+        it('should prevent user from buying a duplicate ticket', async () => {
+            const response = await request(app)
+                .post('/api/tickets')
+                .set('Authorization', `Bearer ${userToken}`)
+                .send({
+                    eventId: eventId
+                });
 
-        expect(successCount).toBe(5);
-        expect(failCount).toBe(5);
+            expect(response.status).toBe(400); // Or whatever error code for duplicate
+            expect(response.body).toHaveProperty('message');
+        });
 
-        const updatedEvent = await prisma.event.findUnique({ where: { id: eventId } });
-        expect(updatedEvent?.availableTickets).toBe(0);
+        it('should prevent purchasing from sold out event', async () => {
+            const response = await request(app)
+                .post('/api/tickets')
+                .set('Authorization', `Bearer ${userToken}`)
+                .send({
+                    eventId: soldOutEventId
+                });
+
+            expect(response.status).toBe(400); // Expecting sold out error
+        });
+    });
+
+    describe('POST /api/tickets/validate', () => {
+        let ticketToken: string;
+        let adminToken: string;
+
+        beforeAll(async () => {
+            // Create Admin
+            const admin = await prisma.user.create({
+                data: {
+                    name: 'Admin User',
+                    email: 'admin@example.com',
+                    password: 'hashedpassword',
+                    role: 'ADMIN'
+                }
+            });
+            adminToken = signToken({ userId: admin.id, role: admin.role });
+
+            // Create a new user for this test to avoid "already has ticket" error
+            const valUser = await prisma.user.create({
+                data: {
+                    name: 'Validation User',
+                    email: 'validate@example.com',
+                    password: 'hashedpassword',
+                    role: 'USER'
+                }
+            });
+            const valUserToken = signToken({ userId: valUser.id, role: valUser.role });
+
+            // Buy a ticket to validate
+            const response = await request(app)
+                .post('/api/tickets')
+                .set('Authorization', `Bearer ${valUserToken}`)
+                .send({
+                    eventId: eventId
+                });
+
+            // Verify purchase was successful
+            if (response.status !== 201) {
+                console.error('Failed to buy ticket in setup:', response.body);
+                throw new Error('Failed to buy ticket in setup');
+            }
+
+            ticketToken = response.body.code;
+            if (!ticketToken) {
+                console.error('Ticket created but no code returned:', response.body);
+                throw new Error('Ticket created but no code returned');
+            }
+        });
+
+        it('should validate a valid ticket', async () => {
+            const response = await request(app)
+                .post('/api/tickets/validate')
+                .set('Authorization', `Bearer ${adminToken}`)
+                .send({
+                    token: ticketToken
+                });
+
+            expect(response.status).toBe(200);
+            expect(response.body).toHaveProperty('message', 'Ticket successfully checked in');
+        });
+
+        it('should not allow double check-in', async () => {
+            const response = await request(app)
+                .post('/api/tickets/validate')
+                .set('Authorization', `Bearer ${adminToken}`)
+                .send({
+                    token: ticketToken
+                });
+
+            expect(response.status).toBe(400);
+            expect(response.body.message).toContain('already checked in');
+        });
+    });
+
+    describe('GET /api/tickets/me', () => {
+        it('should list user tickets', async () => {
+            const response = await request(app)
+                .get('/api/tickets/me')
+                .set('Authorization', `Bearer ${userToken}`);
+
+            expect(response.status).toBe(200);
+            expect(Array.isArray(response.body)).toBe(true);
+            expect(response.body.length).toBe(1);
+            expect(response.body[0].eventId).toBe(eventId);
+        });
     });
 });

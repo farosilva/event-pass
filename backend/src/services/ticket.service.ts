@@ -4,17 +4,35 @@ import { verifyToken, signToken } from '../utils/jwt';
 import { randomUUID } from 'crypto';
 import { EmailService } from './email.service';
 import { logger } from '../lib/logger';
+import { Prisma } from '@prisma/client';
+
+// Define a safe User DTO to avoid exposing passwords
+interface UserDto {
+    id: string;
+    name: string;
+    email: string;
+}
+
+interface TicketResponseDto {
+    id: string;
+    code: string;
+    userId: string;
+    eventId: string;
+    user: UserDto;
+    event: {
+        id: string;
+        title: string;
+        date: Date;
+        location: string;
+    };
+}
 
 export class TicketService {
-    private emailService: EmailService;
+    constructor(private emailService: EmailService) { }
 
-    constructor() {
-        this.emailService = new EmailService();
-    }
-
-    async buyTicket(userId: string, eventId: string) {
+    async buyTicket(userId: string, eventId: string): Promise<TicketResponseDto> {
         // START ATOMIC TRANSACTION
-        const ticketWithDetails = await prisma.$transaction(async (tx: any) => {
+        const ticketWithDetails = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
             // 1. Check Event availability
             const event = await tx.event.findUnique({
                 where: { id: eventId },
@@ -81,7 +99,24 @@ export class TicketService {
             logger.error('[TicketService] Failed to send purchase email:', err);
         });
 
-        return ticketWithDetails;
+        // Return safe DTO
+        return {
+            id: ticketWithDetails.id,
+            code: ticketWithDetails.code,
+            userId: ticketWithDetails.userId,
+            eventId: ticketWithDetails.eventId,
+            user: {
+                id: ticketWithDetails.user.id,
+                name: ticketWithDetails.user.name,
+                email: ticketWithDetails.user.email
+            },
+            event: {
+                id: ticketWithDetails.event.id,
+                title: ticketWithDetails.event.title,
+                date: ticketWithDetails.event.date,
+                location: ticketWithDetails.event.location
+            }
+        };
     }
 
     async listMyTickets(userId: string) {
@@ -112,7 +147,7 @@ export class TicketService {
         }
 
         // Now that we have the ticketId, we can proceed with validation
-        const result = await prisma.$transaction(async (tx: any) => {
+        const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
             const ticket = await tx.ticket.findUnique({
                 where: { id: ticketId },
                 include: {

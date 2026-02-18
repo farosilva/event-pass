@@ -113,10 +113,11 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onClose }) => {
                 message: 'Ingresso Válido',
                 data: data.ticket
             });
-        } catch (err: any) {
+        } catch (err) {
+            const error = err as AxiosError<{ message: string }>;
             setScanResult({
                 status: 'error',
-                message: err.response?.data?.message || 'Ingresso Inválido'
+                message: error.response?.data?.message || 'Ingresso Inválido'
             });
         } finally {
             setTimeout(() => {
