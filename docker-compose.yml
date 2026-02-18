@@ -6,7 +6,7 @@ services:
     container_name: eventpass_db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-eventpass}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -22,9 +22,9 @@ services:
     container_name: eventpass_backend
     command: sh -c "sed -i 's/\r$//' start.sh && sh start.sh"
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-eventpass}?schema=public
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-eventpass}?schema=public
       PORT: ${PORT:-3001}
-      JWT_SECRET: ${JWT_SECRET:-super_secure_secret}
+      JWT_SECRET: ${JWT_SECRET}
     ports:
       - "${PORT:-3001}:${PORT:-3001}"
     volumes:

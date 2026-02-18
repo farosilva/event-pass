@@ -6,6 +6,10 @@ import 'express-async-errors'; // Handles async errors automatically
 import { routes } from './routes';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { setupSwagger } from './swagger';
+import { setupTicketListeners } from './services/ticket.listener';
+
+// Initialize Event Listeners
+setupTicketListeners();
 
 export const app = express();
 

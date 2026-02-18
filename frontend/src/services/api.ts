@@ -23,7 +23,10 @@ api.interceptors.response.use(
         if (error.response?.status === 401) {
             localStorage.removeItem('token');
             localStorage.removeItem('user');
-            window.location.href = '/login';
+
+            // Dispatch a custom event instead of hardcoding a redirect.
+            // This allows the App or a dedicated component/hook to handle the logout/redirect.
+            window.dispatchEvent(new CustomEvent('unauthorized'));
         }
         return Promise.reject(error);
     }

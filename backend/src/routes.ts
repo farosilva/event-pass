@@ -14,7 +14,7 @@ export const routes = Router();
 const emailService = new EmailService();
 const authService = new AuthService();
 const eventService = new EventService();
-const ticketService = new TicketService(emailService);
+const ticketService = new TicketService(); // No longer depends on EmailService directly
 
 const authController = new AuthController(authService, emailService);
 const eventController = new EventController(eventService);

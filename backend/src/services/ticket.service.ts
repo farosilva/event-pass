@@ -2,38 +2,18 @@ import { prisma } from '../lib/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { verifyToken, signToken } from '../utils/jwt';
 import { randomUUID } from 'crypto';
-import { EmailService } from './email.service';
 import { logger } from '../lib/logger';
 import { Prisma } from '@prisma/client';
-
-// Define a safe User DTO to avoid exposing passwords
-interface UserDto {
-    id: string;
-    name: string;
-    email: string;
-}
-
-interface TicketResponseDto {
-    id: string;
-    code: string;
-    userId: string;
-    eventId: string;
-    user: UserDto;
-    event: {
-        id: string;
-        title: string;
-        date: Date;
-        location: string;
-    };
-}
+import { eventEmitter, EVENTS } from '../lib/events';
+import { UserDto, TicketResponseDto } from '../types/dtos';
 
 export class TicketService {
-    constructor(private emailService: EmailService) { }
+    constructor() { }
 
     async buyTicket(userId: string, eventId: string): Promise<TicketResponseDto> {
         // START ATOMIC TRANSACTION
         const ticketWithDetails = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-            // 1. Check Event availability
+            // ... same logic as before ...
             const event = await tx.event.findUnique({
                 where: { id: eventId },
             });
@@ -46,7 +26,6 @@ export class TicketService {
                 throw new AppError('Event sold out', 400);
             }
 
-            // 2. Check if user already has a ticket
             const existingTicket = await tx.ticket.findUnique({
                 where: {
                     userId_eventId: {
@@ -60,16 +39,14 @@ export class TicketService {
                 throw new AppError('User already has a ticket for this event', 400);
             }
 
-            // 3. Generate Secure Code
             const ticketId = randomUUID();
 
-            // 4. Create Ticket & Decrement Counter
             const ticket = await tx.ticket.create({
                 data: {
                     id: ticketId,
                     userId,
                     eventId,
-                    code: signToken({ ticketId, userId, eventId, eventTitle: event.title }), // Generate JWT with ticket info
+                    code: signToken({ ticketId, userId, eventId, eventTitle: event.title }),
                 },
                 include: {
                     user: true,
@@ -89,14 +66,18 @@ export class TicketService {
             return ticket;
         });
 
-        // Send email asynchronously
-        this.emailService.sendTicketPurchasedEmail(
-            ticketWithDetails.user.email,
-            ticketWithDetails.user.name,
-            ticketWithDetails.event.title,
-            ticketWithDetails.code // Sending the code/token as ID for now, or use ticketWithDetails.id
-        ).catch(err => {
-            logger.error('[TicketService] Failed to send purchase email:', err);
+        // Emit event instead of direct email call
+        eventEmitter.emit(EVENTS.TICKET.PURCHASED, {
+            user: {
+                email: ticketWithDetails.user.email,
+                name: ticketWithDetails.user.name
+            },
+            event: {
+                title: ticketWithDetails.event.title
+            },
+            ticket: {
+                code: ticketWithDetails.code
+            }
         });
 
         // Return safe DTO
@@ -128,14 +109,10 @@ export class TicketService {
         });
     }
 
-    // Admin Only
     async validateCheckIn(code: string) {
         let ticketId: string;
 
         try {
-            // The payload for a ticket token is expected to contain 'ticketId'.
-            // If checking in via raw ID, verifyToken might fail if it's not a JWT.
-            // But requirement says QR content IS a JWT.
             const payload = verifyToken(code);
             if (typeof payload === 'object' && payload !== null && 'ticketId' in payload) {
                 ticketId = (payload as any).ticketId;
@@ -146,7 +123,6 @@ export class TicketService {
             throw new AppError('Invalid QR Code', 400);
         }
 
-        // Now that we have the ticketId, we can proceed with validation
         const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
             const ticket = await tx.ticket.findUnique({
                 where: { id: ticketId },
@@ -164,7 +140,6 @@ export class TicketService {
                 throw new AppError('Ticket already checked in', 400);
             }
 
-            // Mark ticket as checked in
             const updatedTicket = await tx.ticket.update({
                 where: { id: ticketId },
                 data: { checkedInAt: new Date() },
@@ -182,7 +157,7 @@ export class TicketService {
                     userId: updatedTicket.userId,
                     checkedInAt: updatedTicket.checkedInAt,
                     event: {
-                        name: updatedTicket.event.title, // Fixed: accessing title not name if schema uses title
+                        name: updatedTicket.event.title,
                         date: updatedTicket.event.date,
                     },
                     user: {
@@ -190,19 +165,21 @@ export class TicketService {
                         name: updatedTicket.user.name
                     },
                 },
-                rawTicket: updatedTicket // Passing full object for email
+                rawTicket: updatedTicket
             };
         });
 
-        // Send email asynchronously
+        // Emit event instead of direct email call
         if (result.rawTicket.checkedInAt) {
-            this.emailService.sendTicketValidatedEmail(
-                result.rawTicket.user.email,
-                result.rawTicket.user.name,
-                result.rawTicket.event.title,
-                result.rawTicket.checkedInAt
-            ).catch(err => {
-                logger.error('[TicketService] Failed to send validation email:', err);
+            eventEmitter.emit(EVENTS.TICKET.VALIDATED, {
+                user: {
+                    email: result.rawTicket.user.email,
+                    name: result.rawTicket.user.name
+                },
+                event: {
+                    title: result.rawTicket.event.title
+                },
+                checkedInAt: result.rawTicket.checkedInAt
             });
         }
 
@@ -212,3 +189,4 @@ export class TicketService {
         };
     }
 }
+
